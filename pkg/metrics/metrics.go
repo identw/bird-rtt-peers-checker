@@ -26,6 +26,7 @@ type PeerSnapshot struct {
 	TcpCheckEnforce bool
 
 	PeerEnabled           bool
+	PeerHealthy           bool
 	PauseRemainingSeconds float64
 	IcmpConsecFails       int
 	IcmpConsecSuccesses   int
@@ -59,27 +60,28 @@ type PeerSnapshot struct {
 type Exporter struct {
 	listenAddr string
 
-	hostAlive             *prometheus.GaugeVec
-	icmpAlive             *prometheus.GaugeVec
-	tcpAlive              *prometheus.GaugeVec
-	bgpSessionUp          *prometheus.GaugeVec
-	bfdSessionUp          *prometheus.GaugeVec
-	peerEnabled           *prometheus.GaugeVec
-	pauseRemaining        *prometheus.GaugeVec
-	consecutiveFailures   *prometheus.GaugeVec
-	consecutiveSuccesses  *prometheus.GaugeVec
-	lastDisableReason     *prometheus.GaugeVec
-	icmpPacketLoss        *prometheus.GaugeVec
-	icmpRttSeconds        *prometheus.GaugeVec
-	tcpDurationSeconds    *prometheus.GaugeVec
-	tcpThroughput         *prometheus.GaugeVec
-	lastCheckTimestamp    *prometheus.GaugeVec
-	bgpPrefixesImported   *prometheus.GaugeVec
-	bgpPrefixesExported   *prometheus.GaugeVec
-	bfdIntervalSeconds    *prometheus.GaugeVec
-	bfdTimeoutSeconds     *prometheus.GaugeVec
-	peerInfo              *prometheus.GaugeVec
-	configInfo            *prometheus.GaugeVec
+	hostAlive            *prometheus.GaugeVec
+	icmpAlive            *prometheus.GaugeVec
+	tcpAlive             *prometheus.GaugeVec
+	bgpSessionUp         *prometheus.GaugeVec
+	bfdSessionUp         *prometheus.GaugeVec
+	peerEnabled          *prometheus.GaugeVec
+	peerHealthy          *prometheus.GaugeVec
+	pauseRemaining       *prometheus.GaugeVec
+	consecutiveFailures  *prometheus.GaugeVec
+	consecutiveSuccesses *prometheus.GaugeVec
+	lastDisableReason    *prometheus.GaugeVec
+	icmpPacketLoss       *prometheus.GaugeVec
+	icmpRttSeconds       *prometheus.GaugeVec
+	tcpDurationSeconds   *prometheus.GaugeVec
+	tcpThroughput        *prometheus.GaugeVec
+	lastCheckTimestamp   *prometheus.GaugeVec
+	bgpPrefixesImported  *prometheus.GaugeVec
+	bgpPrefixesExported  *prometheus.GaugeVec
+	bfdIntervalSeconds   *prometheus.GaugeVec
+	bfdTimeoutSeconds    *prometheus.GaugeVec
+	peerInfo             *prometheus.GaugeVec
+	configInfo           *prometheus.GaugeVec
 
 	mu          sync.RWMutex
 	lastReasons map[string]string
@@ -122,6 +124,11 @@ func New(listenAddr string) *Exporter {
 	e.peerEnabled = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "bird_rtt_keeper_peer_enabled",
 		Help: "Whether the keeper has the BGP protocol enabled in bird (1=enabled, 0=disabled by keeper).",
+	}, peerLabels)
+
+	e.peerHealthy = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "bird_rtt_keeper_peer_healthy",
+		Help: "Whether the enabled peer has passed the required consecutive health rounds with BGP established and BFD up.",
 	}, peerLabels)
 
 	e.pauseRemaining = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -206,6 +213,7 @@ func New(listenAddr string) *Exporter {
 		e.bgpSessionUp,
 		e.bfdSessionUp,
 		e.peerEnabled,
+		e.peerHealthy,
 		e.pauseRemaining,
 		e.consecutiveFailures,
 		e.consecutiveSuccesses,
@@ -281,6 +289,7 @@ func (e *Exporter) UpdatePeer(ps PeerSnapshot) {
 	e.icmpAlive.WithLabelValues(labels...).Set(boolToFloat(ps.IcmpAlive))
 	e.bgpSessionUp.WithLabelValues(labels...).Set(boolToFloat(ps.BgpSessionUp))
 	e.peerEnabled.WithLabelValues(labels...).Set(boolToFloat(ps.PeerEnabled))
+	e.peerHealthy.WithLabelValues(labels...).Set(boolToFloat(ps.PeerHealthy))
 	e.pauseRemaining.WithLabelValues(labels...).Set(ps.PauseRemainingSeconds)
 	e.bgpPrefixesImported.WithLabelValues(labels...).Set(ps.BgpPrefixesImported)
 	e.bgpPrefixesExported.WithLabelValues(labels...).Set(ps.BgpPrefixesExported)
@@ -397,6 +406,7 @@ func (e *Exporter) deletePeerMetrics(name, ip string) {
 	e.bgpSessionUp.DeleteLabelValues(labels...)
 	e.bfdSessionUp.DeleteLabelValues(labels...)
 	e.peerEnabled.DeleteLabelValues(labels...)
+	e.peerHealthy.DeleteLabelValues(labels...)
 	e.pauseRemaining.DeleteLabelValues(labels...)
 	e.icmpPacketLoss.DeleteLabelValues(labels...)
 	e.tcpThroughput.DeleteLabelValues(labels...)

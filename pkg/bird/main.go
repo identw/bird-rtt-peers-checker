@@ -14,6 +14,7 @@ import (
 var (
 	neighborAddressRegex = regexp.MustCompile(`Neighbor address:\s+(\d{1,3}(?:\.\d{1,3}){3})`)
 	stateRegex           = regexp.MustCompile(`State:\s+UP`)
+	bgpEstablishedRegex  = regexp.MustCompile(`(?m)^(?:[0-9]{4}[- ])?[ \t]*BGP state:[ \t]+Established[ \t\r]*$`)
 	bgpPeerRegex         = regexp.MustCompile(`^\s+([^\s]+)\s+BGP\s.*`)
 	routesRegex          = regexp.MustCompile(`Routes:\s+(\d+)\s+imported,\s+(\d+)\s+exported`)
 )
@@ -22,6 +23,7 @@ type BgpPeer struct {
 	Name             string
 	IP               string
 	State            bool
+	Established      bool
 	PrefixesImported int
 	PrefixesExported int
 }
@@ -43,8 +45,9 @@ func parseBgpProtocolOutput(show []byte) (BgpPeer, error) {
 	}
 
 	peer := BgpPeer{
-		IP:    string(match[1]),
-		State: stateRegex.Match(show),
+		IP:          string(match[1]),
+		State:       stateRegex.Match(show),
+		Established: bgpEstablishedRegex.Match(show),
 	}
 
 	if routesMatch := routesRegex.FindSubmatch(show); routesMatch != nil {

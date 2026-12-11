@@ -79,6 +79,7 @@ Multiple ports:
 | `--ports`            | `32486`            | Comma-separated list of TCP ports (for `tcpcheck-server` only)                               |
 | `--tcpcheck`         | `true`             | Enable TCP health check for BGP peers                                                        |
 | `--tcpcheck-enforce` | `false`            | Use TCP check results for peer disable/enable. Requires `--tcpcheck`                         |
+| `--healthy-rounds` | `3` | Consecutive successful rounds required for the peer healthy metric |
 | `--metrics`          | `true`             | Enable Prometheus exporter                                                                   |
 | `--metrics-listen`   | `127.0.0.1:9574`   | HTTP listen address for metrics                                                              |
 
@@ -142,6 +143,7 @@ Common labels for most metrics: `peer` (BGP protocol name in bird), `peer_ip` (n
 | Metric                                     | Labels                      | Type  | Description                                                                                                      |
 | ------------------------------------------ | --------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------- |
 | `bird_rtt_keeper_host_alive`               | `peer`, `peer_ip`           | gauge | Host passes all **enabled** checks (`1`/`0`). ICMP always; TCP only with `--tcpcheck --tcpcheck-enforce`           |
+| `bird_rtt_keeper_peer_healthy` | `peer`, `peer_ip` | gauge | Whether the enabled peer has passed the required consecutive health rounds |
 | `bird_rtt_keeper_icmp_alive`               | `peer`, `peer_ip`           | gauge | Last ICMP check succeeded                                                                                        |
 | `bird_rtt_keeper_tcp_alive`                | `peer`, `peer_ip`           | gauge | Last TCP check succeeded. Only when `--tcpcheck`                                                                   |
 | `bird_rtt_keeper_peer_enabled`             | `peer`, `peer_ip`           | gauge | Keeper has not disabled the protocol in bird (`1` = enabled)                                                     |
@@ -152,6 +154,8 @@ Common labels for most metrics: `peer` (BGP protocol name in bird), `peer_ip` (n
 | `bird_rtt_keeper_last_check_timestamp`     | `peer`, `peer_ip`, `check`  | gauge | Unix timestamp of the last check (`icmp` / `tcp`)                                                                |
 
 With `--tcpcheck` but without `--tcpcheck-enforce`: `bird_rtt_keeper_tcp_alive` and TCP quality metrics reflect reality, but `bird_rtt_keeper_host_alive` and disable/enable do not account for TCP.
+
+A round counts at the two-minute BIRD poll when BGP is Established, BFD is Up, the keeper considers the protocol enabled, and fresh successful ICMP and TCP results have arrived since the previous round or reset. TCP participates whenever enabled, regardless of enforcement. The metric starts at 0 and reaches 1 after `--healthy-rounds` consecutive rounds. Any observed failure or missing BFD session resets it to 0.
 
 ### Link quality (ICMP / TCP)
 

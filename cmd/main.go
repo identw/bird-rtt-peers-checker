@@ -24,6 +24,7 @@ var (
 	tcpcheckEnforce bool
 	metricsEnabled  bool
 	metricsListen   string
+	healthyRounds   = 3
 )
 
 func main() {
@@ -34,7 +35,12 @@ func main() {
 	flag.BoolVar(&tcpcheckEnforce, "tcpcheck-enforce", false, "Enforce TCP check")
 	flag.BoolVar(&metricsEnabled, "metrics", true, "Enable Prometheus metrics exporter")
 	flag.StringVar(&metricsListen, "metrics-listen", metrics.DefaultListenAddr, "Prometheus metrics listen address")
+	flag.IntVar(&healthyRounds, "healthy-rounds", healthyRounds, "Consecutive successful rounds required for the peer healthy metric")
 	flag.Parse()
+
+	if healthyRounds < 1 {
+		log.Fatal("--healthy-rounds must be at least 1")
+	}
 
 	if tcpcheckEnforce && !tcpcheckEnabled {
 		log.Fatal("--tcpcheck-enforce requires --tcpcheck")
@@ -66,26 +72,22 @@ func main() {
 		log.Printf("Error syncing BGP peers: %v", err)
 	}
 
-	// re read BGP peers every 2 minutes
 	go func() {
 		ticker := time.NewTicker(120 * time.Second)
 		defer ticker.Stop()
 		for {
+			var result types.Result
 			select {
 			case <-ticker.C:
-				err = syncBgpPeers(ctx, bc, healthPeers, results, exporter)
-				if err != nil {
+				if err := syncBgpPeers(ctx, bc, healthPeers, results, exporter); err != nil {
 					log.Printf("Error syncing BGP peers: %v", err)
 				}
-
+				continue
 			case <-ctx.Done():
 				return
+			case result = <-results:
 			}
-		}
-	}()
 
-	go func() {
-		for result := range results {
 			hp, ok := healthPeers[result.IP]
 			if !ok {
 				continue
@@ -147,6 +149,9 @@ func main() {
 				hp.EnablePeer()
 			}
 
+			if !hp.EnabledPeer || !result.Alive || result.Err != nil {
+				hp.resetHealthRounds(result.Timestamp)
+			}
 			if exporter != nil {
 				exporter.UpdatePeer(hp.metricsSnapshot(tcpcheckEnabled, tcpcheckEnforce))
 			}
@@ -157,7 +162,6 @@ func main() {
 	log.Println("\n Stopping...")
 	cancel()
 	time.Sleep(3 * time.Second)
-	close(results)
 
 	log.Println("Done")
 }
@@ -165,6 +169,12 @@ func main() {
 func syncBgpPeers(ctx context.Context, bc *bird.BirdClient, healthPeers map[string]*HealthPeer, results chan<- types.Result, exporter *metrics.Exporter) error {
 	bgpPeers, err := bc.ReadBgpPeers()
 	if err != nil {
+		for _, hp := range healthPeers {
+			hp.resetHealthRounds(time.Now())
+			if exporter != nil {
+				exporter.UpdatePeer(hp.metricsSnapshot(tcpcheckEnabled, tcpcheckEnforce))
+			}
+		}
 		return fmt.Errorf("read BGP peers: %w", err)
 	}
 
@@ -194,11 +204,18 @@ func syncBgpPeers(ctx context.Context, bc *bird.BirdClient, healthPeers map[stri
 
 	for _, peer := range bgpPeers {
 		if hp, exists := healthPeers[peer.IP]; exists {
+			if peer.Name != hp.BgpPeer.Name {
+				if exporter != nil {
+					exporter.RemovePeer(hp.BgpPeer.Name, hp.BgpPeer.IP)
+				}
+				hp.resetHealthRounds(time.Now())
+			}
 			if peer.State != hp.EnabledPeer {
 				hp.EnabledPeer = peer.State
 			}
 			hp.BgpPeer.Name = peer.Name
 			hp.BgpPeer.State = peer.State
+			hp.BgpPeer.Established = peer.Established
 			hp.BgpPeer.PrefixesImported = peer.PrefixesImported
 			hp.BgpPeer.PrefixesExported = peer.PrefixesExported
 			if bfd, ok := bfdByIP[peer.IP]; ok {
@@ -212,6 +229,7 @@ func syncBgpPeers(ctx context.Context, bc *bird.BirdClient, healthPeers map[stri
 				hp.BfdIntervalSeconds = 0
 				hp.BfdTimeoutSeconds = 0
 			}
+			hp.observeHealthRound(time.Now(), err == nil, tcpcheckEnabled, healthyRounds)
 			if exporter != nil {
 				exporter.UpdatePeer(hp.metricsSnapshot(tcpcheckEnabled, tcpcheckEnforce))
 			}
@@ -249,6 +267,7 @@ func syncBgpPeers(ctx context.Context, bc *bird.BirdClient, healthPeers map[stri
 			hp.BfdIntervalSeconds = bfd.Interval
 			hp.BfdTimeoutSeconds = bfd.Timeout
 		}
+		hp.resetHealthRounds(time.Now())
 		healthPeers[peer.IP] = hp
 		go healthPeers[peer.IP].Pinger.Run(pingerCtx, results)
 		if tcpcheckEnabled {
@@ -263,23 +282,25 @@ func syncBgpPeers(ctx context.Context, bc *bird.BirdClient, healthPeers map[stri
 }
 
 type HealthPeer struct {
-	Pinger           *ping.Pinger
-	PingerCancel     context.CancelFunc
-	TcpChecker       *tcpcheck.TcpChecker
-	TcpCheckerCancel context.CancelFunc
-	BgpPeer          bird.BgpPeer
-	BirdClient       *bird.BirdClient
-	EnabledPeer      bool
-	PauseDuration    time.Duration
-	PauseSince       time.Time
-	IcmpHistory      History
-	TcpHistory       History
-	TcpActualAlive   bool
-	TcpActualHasData bool
-	TcpConsecFails   int
+	healthRounds       int
+	healthRoundStart   time.Time
+	Pinger             *ping.Pinger
+	PingerCancel       context.CancelFunc
+	TcpChecker         *tcpcheck.TcpChecker
+	TcpCheckerCancel   context.CancelFunc
+	BgpPeer            bird.BgpPeer
+	BirdClient         *bird.BirdClient
+	EnabledPeer        bool
+	PauseDuration      time.Duration
+	PauseSince         time.Time
+	IcmpHistory        History
+	TcpHistory         History
+	TcpActualAlive     bool
+	TcpActualHasData   bool
+	TcpConsecFails     int
 	TcpConsecSuccesses int
-	HasBfd           bool
-	BfdSessionUp     bool
+	HasBfd             bool
+	BfdSessionUp       bool
 	BfdIntervalSeconds float64
 	BfdTimeoutSeconds  float64
 	LastDisableReason  string
@@ -313,6 +334,7 @@ func (hp *HealthPeer) metricsSnapshot(tcpCheckEnabled, tcpCheckEnforce bool) met
 		TcpCheckEnforce: tcpCheckEnforce,
 
 		PeerEnabled:           hp.EnabledPeer,
+		PeerHealthy:           hp.healthRounds >= healthyRounds,
 		PauseRemainingSeconds: hp.pauseRemainingSeconds(),
 		IcmpConsecFails:       hp.IcmpHistory.ConsecFails,
 		IcmpConsecSuccesses:   hp.IcmpHistory.ConsecSuccesses,

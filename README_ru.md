@@ -80,6 +80,7 @@ go build -o bird-rtt-keeper ./cmd/
 | `--ports`            | `32486`            | Список TCP-портов через запятую (только для `tcpcheck-server`)                       |
 | `--tcpcheck`         | `true`             | Включить TCP health check для BGP-пиров                                              |
 | `--tcpcheck-enforce` | `false`            | Учитывать результат TCP-проверки при отключении/включении пира. Требует `--tcpcheck` |
+| `--healthy-rounds` | `3` | Число успешных раундов подряд для метрики состояния пира |
 | `--metrics`          | `true`             | Включить Prometheus-экспортёр                                                        |
 | `--metrics-listen`   | `127.0.0.1:9574`   | Адрес HTTP-сервера метрик                                                            |
 
@@ -153,6 +154,7 @@ go build -o bird-rtt-keeper ./cmd/
 | Метрика                                    | Labels                      | Тип   | Описание                                                                                                           |
 | ------------------------------------------ | --------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ |
 | `bird_rtt_keeper_host_alive`               | `peer`, `peer_ip`           | gauge | Хост проходит все **включённые** проверки (`1`/`0`). ICMP всегда; TCP — только при `--tcpcheck --tcpcheck-enforce` |
+| `bird_rtt_keeper_peer_healthy` | `peer`, `peer_ip` | gauge | Пир включён и прошёл заданное число успешных раундов подряд |
 | `bird_rtt_keeper_icmp_alive`               | `peer`, `peer_ip`           | gauge | Последняя ICMP-проверка успешна                                                                                    |
 | `bird_rtt_keeper_tcp_alive`                | `peer`, `peer_ip`           | gauge | Последняя TCP-проверка успешна. Только при `--tcpcheck`                                                            |
 | `bird_rtt_keeper_peer_enabled`             | `peer`, `peer_ip`           | gauge | Keeper не отключил протокол в bird (`1` = enabled)                                                                 |
@@ -163,6 +165,8 @@ go build -o bird-rtt-keeper ./cmd/
 | `bird_rtt_keeper_last_check_timestamp`     | `peer`, `peer_ip`, `check`  | gauge | Unix timestamp последней проверки (`icmp` / `tcp`)                                                                 |
 
 При `--tcpcheck` без `--tcpcheck-enforce`: `bird_rtt_keeper_tcp_alive` и TCP-метрики качества отражают реальность, но `bird_rtt_keeper_host_alive` и disable/enable TCP не учитывают.         
+
+Раунд засчитывается при двухминутном опросе BIRD, если BGP в Established, BFD в Up, keeper считает протокол включённым и с прошлого раунда или сброса пришли свежие успешные результаты ICMP и TCP. TCP учитывается всегда, когда включён, независимо от enforce. Метрика начинается с 0 и достигает 1 после `--healthy-rounds` успешных раундов подряд. Любой обнаруженный сбой или отсутствие BFD-сессии сбрасывает её в 0.
 
 ### Качество канала (ICMP / TCP)
 

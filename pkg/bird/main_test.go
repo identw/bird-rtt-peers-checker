@@ -19,6 +19,9 @@ peer1      BGP        ---        up     2026-06-11    Established
 	if peer.IP != "10.52.161.77" {
 		t.Fatalf("IP = %q, want 10.52.161.77", peer.IP)
 	}
+	if !peer.Established {
+		t.Fatal("expected BGP session Established")
+	}
 	if !peer.State {
 		t.Fatal("expected BGP state UP")
 	}
@@ -43,5 +46,15 @@ State: DOWN
 	}
 	if peer.PrefixesImported != 0 || peer.PrefixesExported != 0 {
 		t.Fatalf("expected zero prefixes, got imported=%d exported=%d", peer.PrefixesImported, peer.PrefixesExported)
+	}
+}
+
+func TestParseBgpProtocolOutput_ActiveSession(t *testing.T) {
+	peer, err := parseBgpProtocolOutput([]byte("Neighbor address: 10.0.0.1\nState: UP\nBGP state: Active\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !peer.State || peer.Established {
+		t.Fatal("expected protocol up with a BGP session that is still Active")
 	}
 }
