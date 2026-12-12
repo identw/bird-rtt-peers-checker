@@ -1,122 +1,87 @@
+// Package birdsocket talks to the bird control socket.
+//
+// A reply is a sequence of lines. A line starts with a four-digit code followed by a minus
+// (more lines follow) or a space (the last line), or with a space (continues the previous
+// code). Codes 0xxx complete an action, 8xxx and 9xxx are errors.
+// https://gitlab.nic.cz/labs/bird/-/blob/master/doc/reply_codes
 package birdsocket
 
 import (
+	"bufio"
+	"fmt"
 	"net"
-	"regexp"
 	"strings"
+	"time"
 )
 
-var birdReturnCodeRegex *regexp.Regexp
+// Timeout of one connection, from connect to the end of the last reply.
+const Timeout = 10 * time.Second
 
-func init() {
-	// Requests are commands encoded as a single line of text,
-	// replies are sequences of lines starting with a four-digit code
-	// followed by either a space (if it's the last line of the reply)
-	// or a minus sign (when the reply is going to continue with the next line),
-	// the rest of the line contains a textual message semantics of which depends
-	// on the numeric code.
-
-	// https://gitlab.nic.cz/labs/bird/-/blob/master/doc/reply_codes
-	birdReturnCodeRegex = regexp.MustCompile(`(?m)^([089]\d{3})`)
+// Conn is one connection to bird.
+type Conn struct {
+	conn   net.Conn
+	reader *bufio.Reader
 }
 
-// BirdSocket encapsulates communication with Bird routing daemon
-type BirdSocket struct {
-	socketPath string
-	bufferSize int
-	conn       net.Conn
-}
-
-// BirdSocketOption applies options to BirdSocket
-type Option func(*BirdSocket)
-
-// WithBufferSize sets the buffer size for BirdSocket
-func WithBufferSize(bufferSize int) Option {
-	return func(s *BirdSocket) {
-		s.bufferSize = bufferSize
-	}
-}
-
-// NewSocket creates a new socket
-func NewSocket(socketPath string, opts ...Option) *BirdSocket {
-	socket := &BirdSocket{socketPath: socketPath, bufferSize: 4096}
-
-	for _, o := range opts {
-		o(socket)
-	}
-
-	return socket
-}
-
-// Query sends an ad hoc query to Bird and waits for the reply
-func Query(socketPath, qry string) ([]byte, error) {
-	s := NewSocket(socketPath)
-	_, err := s.Connect()
+// Dial connects and reads the greeting.
+func Dial(path string) (*Conn, error) {
+	conn, err := net.DialTimeout("unix", path, Timeout)
 	if err != nil {
 		return nil, err
 	}
-	defer s.Close()
-
-	return s.Query(qry)
+	_ = conn.SetDeadline(time.Now().Add(Timeout))
+	c := &Conn{conn: conn, reader: bufio.NewReader(conn)}
+	if _, err := c.read(); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("greeting: %w", err)
+	}
+	return c, nil
 }
 
-// Connect connects to the Bird unix socket
-func (s *BirdSocket) Connect() ([]byte, error) {
-	var err error
-	s.conn, err = net.Dial("unix", s.socketPath)
-	if err != nil {
-		return nil, err
-	}
-
-	buf := make([]byte, s.bufferSize)
-	n, err := s.conn.Read(buf[:])
-	if err != nil {
-		return nil, err
-	}
-
-	return buf[:n], err
+// Close closes the connection.
+func (c *Conn) Close() error {
+	return c.conn.Close()
 }
 
-// Close closes the connection to the socket
-func (s *BirdSocket) Close() {
-	if s.conn != nil {
-		_ = s.conn.Close()
+// Query sends a command and returns the reply, lines as bird sent them.
+func (c *Conn) Query(cmd string) (string, error) {
+	if _, err := c.conn.Write([]byte(strings.TrimSpace(cmd) + "\n")); err != nil {
+		return "", err
 	}
+	return c.read()
 }
 
-// Query sends an query to Bird and waits for the reply
-func (s *BirdSocket) Query(qry string) ([]byte, error) {
-	_, err := s.conn.Write([]byte(strings.Trim(qry, "\n") + "\n"))
-	if err != nil {
-		return nil, err
-	}
-
-	output, err := s.readFromSocket(s.conn)
-	if err != nil {
-		return nil, err
-	}
-
-	return output, nil
+func (c *Conn) read() (string, error) {
+	return Read(c.reader)
 }
 
-func (s *BirdSocket) readFromSocket(conn net.Conn) ([]byte, error) {
-	b := make([]byte, 0)
-	buf := make([]byte, s.bufferSize)
-
-	done := false
-	for !done {
-		n, err := conn.Read(buf[:])
+// Read reads one reply.
+func Read(r *bufio.Reader) (string, error) {
+	var b strings.Builder
+	for {
+		line, err := r.ReadString('\n')
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-
-		b = append(b, buf[:n]...)
-		done = containsActionCompletedCode(buf[:n])
+		b.WriteString(line)
+		if code, last := lineCode(line); last {
+			if code[0] == '8' || code[0] == '9' {
+				return b.String(), fmt.Errorf("bird: %s", strings.TrimSpace(line))
+			}
+			return b.String(), nil
+		}
 	}
-
-	return b, nil
 }
 
-func containsActionCompletedCode(b []byte) bool {
-	return birdReturnCodeRegex.Match(b)
+// lineCode returns the code of a line and whether it ends the reply.
+func lineCode(line string) (string, bool) {
+	if len(line) < 5 {
+		return "", false
+	}
+	for _, ch := range line[:4] {
+		if ch < '0' || ch > '9' {
+			return "", false
+		}
+	}
+	return line[:4], line[4] == ' ' || line[4] == '\n' || line[4] == '\r'
 }
