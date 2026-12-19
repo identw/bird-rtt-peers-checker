@@ -39,6 +39,13 @@ type Penalty struct {
 	File    string `json:"file"`
 	// A tunnel stays penalized this long after its checks pass again, so that it does not flap.
 	HoldSeconds float64 `json:"hold_seconds"`
+	// Every penalty that comes soon after the last one doubles the hold, up to this.
+	MaxHoldSeconds float64 `json:"max_hold_seconds"`
+	// Half-life of the flap count that doubles the hold.
+	FlapDecaySeconds float64 `json:"flap_decay_seconds"`
+	// When this share of the tunnels to a peer is penalized, all of them are: the peer is the
+	// problem, not one transport. Above 1 turns it off.
+	PeerShare float64 `json:"peer_share"`
 }
 
 // Tunnel is one link to a neighbour: an interface with a /31 and, usually, a BGP session over it.
@@ -74,6 +81,11 @@ type Ping struct {
 	WindowSeconds   float64 `json:"window_seconds"`
 	MaxLossPercent  float64 `json:"max_loss_percent"`
 	MaxRttGrowthMs  float64 `json:"max_rtt_growth_ms"`
+	// The loss check: loss over a long window, low enough to matter for TCP. It fails above
+	// max_long_loss_percent and passes again only below recover_long_loss_percent.
+	LongWindowSeconds      float64 `json:"long_window_seconds"`
+	MaxLongLossPercent     float64 `json:"max_long_loss_percent"`
+	RecoverLongLossPercent float64 `json:"recover_long_loss_percent"`
 }
 
 // Errors are the error counters of the tunnel interface.
@@ -118,6 +130,9 @@ func (c *Config) defaults() {
 		c.Penalty.File = DefaultPenaltyFile
 	}
 	setDefault(&c.Penalty.HoldSeconds, 600)
+	setDefault(&c.Penalty.MaxHoldSeconds, max(3600, c.Penalty.HoldSeconds))
+	setDefault(&c.Penalty.FlapDecaySeconds, 3600)
+	setDefault(&c.Penalty.PeerShare, 0.5)
 	for i := range c.Tunnels {
 		t := &c.Tunnels[i]
 		p := &t.Probe
@@ -139,6 +154,9 @@ func (c *Config) defaults() {
 		setDefault(&g.WindowSeconds, 30)
 		setDefault(&g.MaxLossPercent, 5)
 		setDefault(&g.MaxRttGrowthMs, 50)
+		setDefault(&g.LongWindowSeconds, 600)
+		setDefault(&g.MaxLongLossPercent, 1)
+		setDefault(&g.RecoverLongLossPercent, g.MaxLongLossPercent/2)
 		setDefault(&t.Errors.WindowSeconds, 300)
 		if t.Errors.Max == 0 {
 			t.Errors.Max = 10
@@ -153,8 +171,12 @@ func (c *Config) validate() error {
 	if c.Port < 1 || c.Port > 65535 {
 		return fmt.Errorf("port %d is out of range", c.Port)
 	}
-	if !filepath.IsAbs(c.Penalty.File) || c.Penalty.HoldSeconds < 0 {
+	p := c.Penalty
+	if !filepath.IsAbs(p.File) || p.HoldSeconds < 0 {
 		return fmt.Errorf("penalty: file must be an absolute path and hold_seconds not negative")
+	}
+	if p.MaxHoldSeconds < p.HoldSeconds || p.FlapDecaySeconds < 0 || p.PeerShare < 0 {
+		return fmt.Errorf("penalty: max_hold_seconds below hold_seconds, or a negative value")
 	}
 	seen := map[string]bool{}
 	for _, t := range c.Tunnels {
@@ -181,8 +203,15 @@ func (c *Config) validate() error {
 		if t.Probe.DurationSeconds > MaxProbeDuration.Seconds() || t.Probe.RateMbit > MaxProbeRateMbit {
 			return fmt.Errorf("tunnel %s: probe over %v or %v Mbit/s", t.Interface, MaxProbeDuration, MaxProbeRateMbit)
 		}
-		if t.Ping.WindowSeconds < t.Ping.IntervalSeconds*3 {
+		g := t.Ping
+		if g.WindowSeconds < g.IntervalSeconds*3 {
 			return fmt.Errorf("tunnel %s: ping window holds fewer than 3 packets", t.Interface)
+		}
+		if g.LongWindowSeconds < g.WindowSeconds {
+			return fmt.Errorf("tunnel %s: ping long window shorter than the window", t.Interface)
+		}
+		if g.RecoverLongLossPercent > g.MaxLongLossPercent || g.RecoverLongLossPercent < 0 {
+			return fmt.Errorf("tunnel %s: recover_long_loss_percent above max_long_loss_percent", t.Interface)
 		}
 	}
 	return nil

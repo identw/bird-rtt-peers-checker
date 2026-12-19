@@ -87,6 +87,8 @@ growth. A policer shows as loss, a shaper as delay growth.
 - `ping`, `probe` and `probe_out` vote: a check fails when 2 of its last 3 results failed and
   passes again when fewer than 2 of the last 3 did. One bad window does not flip it.
 - `errors` and `handshake` are decided by the last result.
+- `loss` is decided by the last result too, but each result already covers the long window (10
+  minutes of ping), and it has two thresholds: it fails above 1 % and passes again only below 0.5 %.
 - `tunnel_ok` is 1 when all checks of the tunnel pass. State changes are logged.
 - A probe the peer does not answer (no keeper, an older one, the tunnel is down) is `error`: it
   is counted, but it neither fails nor passes the check — `ping` covers an outage.
@@ -94,8 +96,10 @@ growth. A policer shows as loss, a shaper as delay growth.
 ### The penalty loop
 
 When enabled, every 5 seconds the daemon collects the tunnels this host **sends** badly over:
-`ping`, `errors`, `handshake` or `probe_out` fails, and the check has passed at least once since the
-start. A tunnel stays in the list for `hold_seconds` after it recovers. If the list changed, the
+`ping`, `loss`, `errors`, `handshake` or `probe_out` fails, and the check has passed at least once
+since the start. A tunnel stays in the list for a hold after it recovers; the hold grows when the
+tunnel flaps. When `peer_share` of the tunnels to a neighbour are in the list, all its tunnels are.
+If the list changed, the
 daemon writes the peer addresses to the penalty file (a temporary file renamed over it) and runs
 `configure` over the bird socket. bird re-evaluates the import filters of the changed channels;
 the filter lowers `bgp_local_pref` of routes from listed peers, best paths and ECMP are recomputed,
@@ -108,7 +112,8 @@ and the BGP and BFD sessions stay up. See [Penalty](#penalty) for the filter.
 | outage, heavy loss | 1–1.5 min (2 ping windows) |
 | dead WireGuard | 3 min without a handshake |
 | rate limiting | the next probe (≤ 10 min) and its retry (1 min); `probe_out` once the peer sends its result |
-| recovery | 2 good results of 3; the penalty is lifted `hold_seconds` later |
+| steady loss of a few percent | the `loss` check: once 10 minutes of ping show more than 1 % |
+| recovery | 2 good results of 3 (`loss`: below 0.5 % over 10 minutes); the penalty is lifted after the hold, 10 minutes or longer if the tunnel flaps |
 
 ### Traffic and load
 
@@ -131,12 +136,24 @@ daemon itself takes little CPU and about 20 MB of memory.
 | Check | Catches | How | Fails when |
 |---|---|---|---|
 | `ping` | outage, loss, latency without load | ICMP every second, 30 s window | loss > 5 % or average RTT more than 50 ms over the baseline (lowest over a day) |
+| `loss` | steady loss that slows TCP down | the packets of the ping windows over 10 minutes | loss > 1 %; passes again below 0.5 % |
 | `probe` | rate limiting: policers and shapers | the peer sends a UDP stream of R Mbit/s for 3 s, we measure what arrived | loss > 5 %, rate < 80 % of R or the delay grew by more than 50 ms over the stream |
 | `probe_out` | the same for the outbound direction | the peer measures our stream and sends the result back | as `probe` |
 | `errors` | errors of the tunnel interface | growth of `rx_errors + tx_errors + tx_carrier_errors + collisions` over 5 minutes | more than 10 |
 | `handshake` | dead WireGuard | `wg show <iface> latest-handshakes` | older than 3 minutes or none |
 
-`ping`, `probe` and `probe_out` fail on 2 of their last 3 results, `errors` and `handshake` at once.
+`ping`, `probe` and `probe_out` fail on 2 of their last 3 results, `errors`, `handshake` and `loss`
+at once.
+
+### Loss over a long window
+
+One TCP stream slows down in proportion to `1/√loss` and to RTT: at 50 ms, 1 % of loss caps it
+near 2.6 Mbit/s and 3 % near 1.5 Mbit/s, whatever the tunnel holds. `ping` (5 % of 30 packets)
+and the probe (a UDP stream at a fixed rate) do not see that: they pass at 3 % of loss. The 30
+packets of one window cannot tell 1 % from 3 %, so `loss` adds up the windows of the last
+`long_window_seconds` (600 packets) and judges once they cover half of it. The two thresholds keep
+a loss near 1 % from flapping the check. A tunnel that loses from the start never passes `loss`,
+so `loss` waits for `ping` to pass once instead of passing itself.
 `tunnel_ok` is all checks of the tunnel passing.
 
 ### Probe
@@ -169,8 +186,17 @@ outbound traffic, so the peer penalizes it on its side.
   define backbone_penalized = [ 10.0.0.1 ];
   ```
   With nothing penalized the set holds `0.0.0.0`: bird does not accept an empty set.
-- A tunnel stays penalized for `penalty.hold_seconds` (600) after its checks pass again, so that it
-  does not flap.
+- A tunnel stays penalized for a hold after its checks pass again, so that it does not flap. The
+  hold is `penalty.hold_seconds` (600) times 2^(n−1), at most `penalty.max_hold_seconds` (3600),
+  where n is the number of times the tunnel was penalized, halved every
+  `penalty.flap_decay_seconds` (3600). A tunnel that fails again right after each lift settles
+  near a 36-minute hold; one that stays good gets the 10 minutes back.
+- When `penalty.peer_share` (0.5) of the tunnels to one neighbour are penalized for their own
+  checks, all its tunnels are, with the same kind of hold. Several transports to one host failing
+  in turn mean the host or its uplink is the problem; penalizing them one by one only moves the
+  traffic between them, and every change of the best paths moves some connections of other
+  paths too (ECMP hashes over the whole set). Above 1 turns it off. A neighbour with one tunnel
+  does not count.
 - After a restart the keeper starts with no tunnel penalized. A check that has not passed once
   since the start does not penalize: the interface may come up after the keeper. A tunnel bad from
   the start shows in the metrics but is not penalized.
@@ -249,11 +275,17 @@ fails on every route at run time and rejects it.
 | `ping.window_seconds` | 30 | window of one result |
 | `ping.max_loss_percent` | 5 | |
 | `ping.max_rtt_growth_ms` | 50 | average RTT over the lowest of a day |
+| `ping.long_window_seconds` | 600 | the `loss` check |
+| `ping.max_long_loss_percent` | 1 | `loss` fails above |
+| `ping.recover_long_loss_percent` | half of the max | `loss` passes again below |
 | `errors.window_seconds` | 300 | |
 | `errors.max` | 10 | |
 | `penalty.enabled` | false | [penalty](#penalty) |
 | `penalty.file` | `/etc/bird/backbone-penalty.conf` | |
-| `penalty.hold_seconds` | 600 | |
+| `penalty.hold_seconds` | 600 | the hold after the first penalty |
+| `penalty.max_hold_seconds` | 3600, or `hold_seconds` if longer | the hold doubles with flaps up to this |
+| `penalty.flap_decay_seconds` | 3600 | half-life of the flap count |
+| `penalty.peer_share` | 0.5 | share of a neighbour's tunnels that penalizes all of them; above 1: off |
 
 Addresses are the IPv4 addresses of the tunnel. Sockets bind with `IP_FREEBIND`, so the daemon
 starts before the tunnel is up.
@@ -265,8 +297,10 @@ Prefix `bird_rtt_keeper_`; tunnel metrics carry `interface`, `peer`, `transport`
 | Metric | Labels | |
 |---|---|---|
 | `tunnel_ok` | | all checks of the tunnel pass |
-| `check_ok` | `check` | `ping`, `probe`, `probe_out`, `errors`, `handshake` |
+| `check_ok` | `check` | `ping`, `loss`, `probe`, `probe_out`, `errors`, `handshake` |
 | `penalized` | | the tunnel is penalized |
+| `peer_penalized` | | penalized with the other tunnels to its peer |
+| `penalty_hold_seconds` | | the hold of the tunnel's own penalty now |
 | `penalty_updates_total` | `result` | rewrites of the penalty file with `birdc configure`: `ok`, `error` |
 | `tunnel_info` | `protocol`, `local_address`, `peer_address` | always 1 |
 | `probe_target_bits_per_second` | | R |
@@ -275,7 +309,8 @@ Prefix `bird_rtt_keeper_`; tunnel metrics carry `interface`, `peer`, `transport`
 | `probe_delay_growth_seconds` | `direction` | delay growth over the stream |
 | `probe_timestamp_seconds` | `direction` | time of the last result |
 | `probe_runs_total` | `result` | `ok`, `fail`, `error`, `proven` |
-| `ping_loss_ratio` | | |
+| `ping_loss_ratio` | | the last window |
+| `ping_long_loss_ratio` | | the long window (`loss`) |
 | `ping_rtt_seconds` | `stat` | `min`, `avg`, `max`, `baseline` |
 | `rx_bits_per_second` | | receive rate over 10 s |
 | `rx_peak_bits_per_second` | | highest since the last probe decision |

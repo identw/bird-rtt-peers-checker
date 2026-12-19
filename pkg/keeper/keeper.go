@@ -35,6 +35,7 @@ const (
 // Checks of a tunnel.
 const (
 	CheckPing      = "ping"
+	CheckLoss      = "loss"      // ping loss over the long window
 	CheckProbe     = "probe"     // the inbound direction, measured here
 	CheckProbeOut  = "probe_out" // the outbound one, measured by the peer
 	CheckErrors    = "errors"
@@ -60,10 +61,12 @@ type tunnel struct {
 	tracker  *counters.Tracker
 	checks   map[string]*vote
 	baseline ping.Baseline
+	history  *ping.History
 
 	// Penalty, used by the penalty loop only.
-	lastBad   time.Time
-	penalized bool
+	own       holder // its own checks
+	reason    string // the check that put the own penalty on
+	penalized bool   // own or with its peer
 }
 
 // New prepares a keeper.
@@ -76,8 +79,9 @@ func New(cfg *config.Config, m *metrics.Metrics) *Keeper {
 			m:       m,
 			tracker: counters.NewTracker(config.Seconds(tc.Errors.WindowSeconds)),
 			checks:  map[string]*vote{},
+			history: ping.NewHistory(config.Seconds(tc.Ping.LongWindowSeconds)),
 		}
-		checks := []string{CheckPing, CheckProbe, CheckProbeOut, CheckErrors}
+		checks := []string{CheckPing, CheckLoss, CheckProbe, CheckProbeOut, CheckErrors}
 		if tc.Wireguard {
 			checks = append(checks, CheckHandshake)
 		}
@@ -89,6 +93,8 @@ func New(cfg *config.Config, m *metrics.Metrics) *Keeper {
 		m.TunnelInfo.WithLabelValues(t.with(tc.Protocol, tc.LocalAddress, tc.PeerAddress)...).Set(1)
 		m.ProbeTarget.WithLabelValues(t.labels...).Set(tc.Probe.RateMbit * 1e6)
 		m.Penalized.WithLabelValues(t.labels...).Set(0)
+		m.PeerPenalized.WithLabelValues(t.labels...).Set(0)
+		m.PenaltyHold.WithLabelValues(t.labels...).Set(cfg.Penalty.HoldSeconds)
 		k.tunnels = append(k.tunnels, t)
 	}
 	return k
@@ -237,7 +243,11 @@ func (t *tunnel) pingLoop(ctx context.Context) {
 		t.mu.Lock()
 		t.baseline.Add(time.Now(), s.Min)
 		base := t.baseline.Value()
+		t.history.Add(time.Now(), s.Sent, s.Received)
+		long, sent := t.history.Loss()
+		failing := !t.checks[CheckLoss].ok
 		t.mu.Unlock()
+		t.judgeLongLoss(long, sent, failing)
 
 		t.m.PingLoss.WithLabelValues(t.labels...).Set(s.Loss)
 		for stat, v := range map[string]time.Duration{"min": s.Min, "avg": s.Avg, "max": s.Max, "baseline": base} {
@@ -252,6 +262,22 @@ func (t *tunnel) pingLoop(ctx context.Context) {
 			t.result(CheckPing, true, false, "")
 		}
 	}
+}
+
+// judgeLongLoss decides the loss check once the history covers half of the long window. The
+// check has two thresholds, so that a loss near one of them does not flap it.
+func (t *tunnel) judgeLongLoss(loss float64, sent int, failing bool) {
+	c := t.cfg.Ping
+	t.m.PingLongLoss.WithLabelValues(t.labels...).Set(loss)
+	if float64(sent) < c.LongWindowSeconds/c.IntervalSeconds/2 {
+		return
+	}
+	limit := c.MaxLongLossPercent
+	if failing {
+		limit = c.RecoverLongLossPercent
+	}
+	over := config.Seconds(c.LongWindowSeconds)
+	t.result(CheckLoss, loss*100 <= limit, true, fmt.Sprintf("loss %.1f%% over %v", loss*100, over))
 }
 
 func (t *tunnel) counterLoop(ctx context.Context) {

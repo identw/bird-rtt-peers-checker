@@ -35,3 +35,33 @@ func TestBaselineIgnoresWindowsWithoutReplies(t *testing.T) {
 		t.Fatal("no data, still a baseline")
 	}
 }
+
+func TestHistory(t *testing.T) {
+	h := NewHistory(10 * time.Minute)
+	if _, sent := h.Loss(); sent != 0 {
+		t.Fatalf("empty history counts %d packets", sent)
+	}
+	start := time.Unix(1_700_000_000, 0)
+	// 20 windows of 30 packets: 10 minutes, 6 of 600 lost.
+	for i := range 20 {
+		lost := 0
+		if i%3 == 0 && i < 18 { // windows 0, 3, ..., 15
+			lost = 1
+		}
+		h.Add(start.Add(time.Duration(i)*30*time.Second), 30, 30-lost)
+	}
+	loss, sent := h.Loss()
+	if sent != 600 || loss < 0.0099 || loss > 0.0101 {
+		t.Fatalf("loss %v of %d packets, want 1%% of 600", loss, sent)
+	}
+	// The next window pushes the first (with a loss) out.
+	h.Add(start.Add(20*30*time.Second), 30, 30)
+	if loss, sent := h.Loss(); sent != 600 || loss > 0.0084 {
+		t.Fatalf("after the span moved: loss %v of %d", loss, sent)
+	}
+	// Duplicates do not make a negative loss.
+	h.Add(start.Add(21*30*time.Second), 30, 31)
+	if loss, _ := h.Loss(); loss < 0 {
+		t.Fatalf("negative loss %v", loss)
+	}
+}

@@ -11,10 +11,12 @@ import (
 
 // Stats of one window.
 type Stats struct {
-	Loss float64 // 0..1
-	Min  time.Duration
-	Avg  time.Duration
-	Max  time.Duration
+	Loss     float64 // 0..1
+	Sent     int
+	Received int
+	Min      time.Duration
+	Avg      time.Duration
+	Max      time.Duration
 }
 
 // Window pings addr from source every interval for the window and returns the stats.
@@ -33,7 +35,8 @@ func Window(ctx context.Context, source, addr string, interval, window time.Dura
 		return Stats{}, fmt.Errorf("ping: %w", err)
 	}
 	s := p.Statistics()
-	return Stats{Loss: s.PacketLoss / 100, Min: s.MinRtt, Avg: s.AvgRtt, Max: s.MaxRtt}, nil
+	return Stats{Loss: s.PacketLoss / 100, Sent: s.PacketsSent, Received: s.PacketsRecv,
+		Min: s.MinRtt, Avg: s.AvgRtt, Max: s.MaxRtt}, nil
 }
 
 // Baseline is the lowest RTT of the tunnel over a day: what the path gives without queues.
@@ -74,4 +77,44 @@ func (b *Baseline) Value() time.Duration {
 		}
 	}
 	return v
+}
+
+// History sums the packets of the windows within a span: the loss over minutes, where one
+// window holds too few packets to tell 1 % from 3 %.
+type History struct {
+	span    time.Duration
+	windows []window
+}
+
+type window struct {
+	at             time.Time
+	sent, received int
+}
+
+// NewHistory keeps the windows of the last span.
+func NewHistory(span time.Duration) *History {
+	return &History{span: span}
+}
+
+// Add records a window that ended at at.
+func (h *History) Add(at time.Time, sent, received int) {
+	h.windows = append(h.windows, window{at, sent, min(received, sent)})
+	keep := 0
+	for keep < len(h.windows) && at.Sub(h.windows[keep].at) >= h.span {
+		keep++
+	}
+	h.windows = h.windows[keep:]
+}
+
+// Loss is the loss over the span and the packets it counts.
+func (h *History) Loss() (loss float64, sent int) {
+	received := 0
+	for _, w := range h.windows {
+		sent += w.sent
+		received += w.received
+	}
+	if sent == 0 {
+		return 0, 0
+	}
+	return 1 - float64(received)/float64(sent), sent
 }

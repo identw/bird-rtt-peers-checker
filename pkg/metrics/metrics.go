@@ -32,8 +32,9 @@ type Metrics struct {
 	TunnelOK   *prometheus.GaugeVec
 	CheckOK    *prometheus.GaugeVec
 
-	PingLoss *prometheus.GaugeVec
-	PingRtt  *prometheus.GaugeVec
+	PingLoss     *prometheus.GaugeVec
+	PingLongLoss *prometheus.GaugeVec
+	PingRtt      *prometheus.GaugeVec
 
 	ProbeTarget      *prometheus.GaugeVec
 	ProbeRate        *prometheus.GaugeVec
@@ -56,6 +57,8 @@ type Metrics struct {
 	BirdUp         prometheus.Gauge
 
 	Penalized      *prometheus.GaugeVec
+	PeerPenalized  *prometheus.GaugeVec
+	PenaltyHold    *prometheus.GaugeVec
 	PenaltyUpdates *prometheus.CounterVec
 }
 
@@ -71,10 +74,11 @@ func New(version string) *Metrics {
 		Registry:   r,
 		TunnelInfo: f("tunnel_info", "Tunnel being checked (always 1).", with("protocol", "local_address", "peer_address")),
 		TunnelOK:   f("tunnel_ok", "All checks of the tunnel pass (1) or not (0).", tunnel),
-		CheckOK:    f("check_ok", "A check passes (1) or not (0). check: ping, probe (inbound), probe_out (outbound, measured by the peer), errors, handshake.", with("check")),
+		CheckOK:    f("check_ok", "A check passes (1) or not (0). check: ping, loss (ping loss over the long window), probe (inbound), probe_out (outbound, measured by the peer), errors, handshake.", with("check")),
 
-		PingLoss: f("ping_loss_ratio", "Ping loss over the last window, 0..1.", tunnel),
-		PingRtt:  f("ping_rtt_seconds", "Ping RTT over the last window. stat: min, avg, max, baseline (lowest over a day).", with("stat")),
+		PingLoss:     f("ping_loss_ratio", "Ping loss over the last window, 0..1.", tunnel),
+		PingLongLoss: f("ping_long_loss_ratio", "Ping loss over the long window (the loss check), 0..1.", tunnel),
+		PingRtt:      f("ping_rtt_seconds", "Ping RTT over the last window. stat: min, avg, max, baseline (lowest over a day).", with("stat")),
 
 		ProbeTarget:      f("probe_target_bits_per_second", "Rate the probe checks the tunnel holds.", tunnel),
 		ProbeRate:        f("probe_rate_bits_per_second", "Rate the last probe delivered.", with("direction")),
@@ -94,7 +98,9 @@ func New(version string) *Metrics {
 		BgpPrefixes:    f("bgp_prefixes", "Routes of the BGP session. direction: imported, exported.", with("protocol", "direction")),
 		BfdUp:          f("bfd_up", "BFD session to the peer address is Up (0 also when it is missing).", tunnel),
 
-		Penalized: f("penalized", "The tunnel has a lower BGP preference because its checks fail (penalty on).", tunnel),
+		Penalized:     f("penalized", "The tunnel has a lower BGP preference because its checks fail (penalty on).", tunnel),
+		PeerPenalized: f("peer_penalized", "The tunnel is penalized with the other tunnels to its peer: peer_share of them fail.", tunnel),
+		PenaltyHold:   f("penalty_hold_seconds", "How long the penalty of the tunnel lasts after its checks pass again; grows when it flaps.", tunnel),
 	}
 	m.PenaltyUpdates = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: ns, Name: "penalty_updates_total",
 		Help: "Rewrites of the penalty file with a reload of bird. result: ok, error."}, []string{"result"})
