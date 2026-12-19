@@ -11,7 +11,7 @@
   "editable": true,
   "refresh": "1m",
   "time": {
-    "from": "now-6h",
+    "from": "now-1h",
     "to": "now"
   },
   "templating": {
@@ -47,6 +47,29 @@
         "sort": 1
       },
       {
+        "name": "transport",
+        "label": "transport",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\"}, transport)",
+          "refId": "transport"
+        },
+        "definition": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\"}, transport)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
+      },
+      {
         "name": "peer",
         "label": "peer",
         "type": "query",
@@ -55,10 +78,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\"}, peer)",
+          "query": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",transport=~\"$transport\"}, peer)",
           "refId": "peer"
         },
-        "definition": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\"}, peer)",
+        "definition": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",transport=~\"$transport\"}, peer)",
         "refresh": 2,
         "includeAll": true,
         "multi": true,
@@ -78,10 +101,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",peer=~\"$peer\"}, interface)",
+          "query": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\"}, interface)",
           "refId": "interface"
         },
-        "definition": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",peer=~\"$peer\"}, interface)",
+        "definition": "label_values(bird_rtt_keeper_tunnel_info{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\"}, interface)",
         "refresh": 2,
         "includeAll": true,
         "multi": true,
@@ -157,7 +180,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (instance) (bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"})",
+          "expr": "sum by (instance) (bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"})",
           "legendFormat": "{{instance}}",
           "refId": "A",
           "datasource": {
@@ -189,11 +212,11 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "green",
                 "value": null
               },
               {
-                "color": "green",
+                "color": "red",
                 "value": 1
               }
             ]
@@ -213,7 +236,7 @@
       },
       "targets": [
         {
-          "expr": "count by (instance) (bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"} == 0)",
+          "expr": "sum by (instance) (1 - bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"})",
           "legendFormat": "{{instance}}",
           "refId": "A",
           "datasource": {
@@ -348,10 +371,310 @@
       ]
     },
     {
+      "type": "table",
+      "title": "Tunnels now",
+      "id": 6,
+      "description": "The current state of every tunnel; failing ones first.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 9,
+        "x": 0,
+        "y": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "minWidth": 90
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(status)$"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "fail",
+                        "color": "red"
+                      },
+                      "1": {
+                        "text": "ok",
+                        "color": "green"
+                      }
+                    }
+                  },
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "\u2014",
+                        "color": "transparent"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "status",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "instance": 0,
+              "peer": 1,
+              "transport": 2,
+              "interface": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "Value": "status"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "expr": "max by (instance, peer, transport, interface) (bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Checks now",
+      "id": 7,
+      "description": "The current result of every check of every tunnel. loss: ping loss over the long window (10 min). probe: what this host receives; probe_out: what it sends, measured by the peer. \u2014: the check does not apply (handshake of a tunnel without WireGuard).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 15,
+        "x": 9,
+        "y": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "minWidth": 90
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(ping|loss|probe|probe_out|errors|handshake)$"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "fail",
+                        "color": "red"
+                      },
+                      "1": {
+                        "text": "ok",
+                        "color": "green"
+                      }
+                    }
+                  },
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "\u2014",
+                        "color": "transparent"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "green",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "tunnel",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "check",
+            "rowField": "tunnel",
+            "valueField": "Value",
+            "emptyValue": "null"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "tunnel\\check": "tunnel"
+            },
+            "indexByName": {
+              "tunnel\\check": 0,
+              "ping": 1,
+              "loss": 2,
+              "probe": 3,
+              "probe_out": 4,
+              "errors": 5,
+              "handshake": 6
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "expr": "label_join(max by (instance, interface, check) (bird_rtt_keeper_check_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}), \"tunnel\", \" \", \"instance\", \"interface\")",
+          "legendFormat": "",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ]
+    },
+    {
       "type": "state-timeline",
       "title": "Tunnel (all checks)",
-      "id": 6,
-      "description": "ok when the ping, probe (inbound), probe_out (outbound, measured by the peer), errors and (WireGuard) handshake checks pass. ping and the probes fail on 2 of their last 3 results.",
+      "id": 8,
+      "description": "ok when the ping, loss (ping over 10 min), probe (inbound), probe_out (outbound, measured by the peer), errors and (WireGuard) handshake checks pass. ping and the probes fail on 2 of their last 3 results; loss fails above 1 % and passes again below 0.5 %.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -360,7 +683,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 15
       },
       "fieldConfig": {
         "defaults": {
@@ -410,7 +733,7 @@
       },
       "targets": [
         {
-          "expr": "bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
+          "expr": "bird_rtt_keeper_tunnel_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
           "legendFormat": "{{instance}} {{interface}}",
           "refId": "A",
           "datasource": {
@@ -423,7 +746,7 @@
     {
       "type": "state-timeline",
       "title": "Checks",
-      "id": 7,
+      "id": 9,
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -431,79 +754,6 @@
       },
       "gridPos": {
         "h": 10,
-        "w": 24,
-        "x": 0,
-        "y": 13
-      },
-      "fieldConfig": {
-        "defaults": {
-          "min": 0,
-          "max": 1,
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "fail",
-                  "color": "red"
-                },
-                "1": {
-                  "text": "ok",
-                  "color": "green"
-                }
-              }
-            }
-          ],
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "showLegend": false
-        }
-      },
-      "targets": [
-        {
-          "expr": "bird_rtt_keeper_check_ok{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} {{check}}",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "state-timeline",
-      "title": "Penalized (lower BGP preference)",
-      "id": 8,
-      "description": "Only with the penalty on: this host prefers its other paths to this tunnel; the session stays up. 1 = penalized.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 6,
         "w": 24,
         "x": 0,
         "y": 23
@@ -556,8 +806,406 @@
       },
       "targets": [
         {
-          "expr": "bird_rtt_keeper_penalized{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
+          "expr": "bird_rtt_keeper_check_ok{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+          "legendFormat": "{{instance}} {{interface}} {{check}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "type": "state-timeline",
+      "title": "Penalized (lower BGP preference)",
+      "id": 10,
+      "description": "Red: this host lowered the BGP preference of the tunnel and sends over it only without another path; the session stays up. Green: not penalized (or the penalty is off).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 15,
+        "x": 0,
+        "y": 33
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "no",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "penalized",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "expr": "bird_rtt_keeper_penalized{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
           "legendFormat": "{{instance}} {{interface}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Penalized now",
+      "id": 11,
+      "description": "Whether this host penalizes the tunnel right now (lowered BGP preference for what it sends); penalized ones first. Each end decides for its own sending.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 9,
+        "x": 15,
+        "y": 33
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "minWidth": 90
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(status)$"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "no",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "penalized",
+                        "color": "red"
+                      }
+                    }
+                  },
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "\u2014",
+                        "color": "transparent"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "status",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "instance": 0,
+              "peer": 1,
+              "transport": 2,
+              "interface": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "Value": "status"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "expr": "max by (instance, peer, transport, interface) (bird_rtt_keeper_penalized{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "type": "state-timeline",
+      "title": "Penalized with the peer",
+      "id": 32,
+      "description": "Red: most tunnels to this peer are penalized, so all of them are (penalty.peer_share). The peer, not one transport, is the problem.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 43
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "no",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "with the peer",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "expr": "bird_rtt_keeper_peer_penalized{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+          "legendFormat": "{{instance}} {{interface}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Penalty hold",
+      "id": 33,
+      "description": "How long the own penalty of the tunnel lasts after its checks pass again: 10 min, doubling with every penalty that comes soon after the last one, up to max_hold_seconds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 43
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "bird_rtt_keeper_penalty_hold_seconds{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+          "legendFormat": "{{instance}} {{interface}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "bird reloads by the penalty per hour",
+      "id": 34,
+      "description": "Every reload that changes the penalized set changes the best paths and rehashes ECMP: some connections move to another path, and to another exit they are reset where the exits NAT. Few per hour is good.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 43
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (instance, result) (increase(bird_rtt_keeper_penalty_updates_total{instance=~\"$instance\"}[1h]))",
+          "legendFormat": "{{instance}} {{result}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -569,985 +1217,1065 @@
     {
       "type": "row",
       "title": "Probe: does the tunnel hold its rate",
-      "id": 9,
-      "collapsed": false,
+      "id": 12,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 29
+        "y": 53
       },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "Inbound rate (measured here)",
-      "id": 10,
-      "description": "What the last probe delivered from the peer to this host. A policer or shaper shows as a rate far below the target.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 30
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bps",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Inbound rate (measured here)",
+          "id": 13,
+          "description": "What the last probe delivered from the peer to this host. A policer or shaper shows as a rate far below the target.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 54
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_probe_rate_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",direction=\"in\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            },
+            {
+              "expr": "bird_rtt_keeper_probe_target_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}} target",
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_probe_rate_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",direction=\"in\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Outbound rate (measured by the peer)",
+          "id": 14,
+          "description": "",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        },
-        {
-          "expr": "bird_rtt_keeper_probe_target_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} target",
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Outbound rate (measured by the peer)",
-      "id": 11,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 30
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bps",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 54
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_probe_rate_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",direction=\"out\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            },
+            {
+              "expr": "bird_rtt_keeper_probe_target_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}} target",
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_probe_rate_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",direction=\"out\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Probe loss",
+          "id": 15,
+          "description": "A policer drops what exceeds its rate: high loss, little delay growth.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        },
-        {
-          "expr": "bird_rtt_keeper_probe_target_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} target",
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Probe loss",
-      "id": 12,
-      "description": "A policer drops what exceeds its rate: high loss, little delay growth.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 38
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 62
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_probe_loss_ratio{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}} {{direction}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_probe_loss_ratio{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} {{direction}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Probe delay growth",
+          "id": 16,
+          "description": "Delay at the end of the stream minus delay at its start. A shaper queues: the delay grows.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Probe delay growth",
-      "id": 13,
-      "description": "Delay at the end of the stream minus delay at its start. A shaper queues: the delay grows.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 38
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 62
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_probe_delay_growth_seconds{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}} {{direction}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_probe_delay_growth_seconds{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} {{direction}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Probe decisions per hour",
+          "id": 17,
+          "description": "ok / fail: a probe ran. proven: traffic showed the rate, no probe needed. error: the peer did not answer (no keeper, an older one, or the tunnel is down).",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Probe decisions per hour",
-      "id": 14,
-      "description": "ok / fail: a probe ran. proven: traffic showed the rate, no probe needed. error: the peer did not answer (no keeper, an older one, or the tunnel is down).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 46
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 70
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum by (instance, interface, result) (increase(bird_rtt_keeper_probe_runs_total{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}[1h]))",
+              "legendFormat": "{{instance}} {{interface}} {{result}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "sum by (instance, interface, result) (increase(bird_rtt_keeper_probe_runs_total{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}[1h]))",
-          "legendFormat": "{{instance}} {{interface}} {{result}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Receive rate of the tunnel",
+          "id": 18,
+          "description": "Over 10 seconds. When the peak since the last probe decision reaches the target, the probe is skipped.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Receive rate of the tunnel",
-      "id": 15,
-      "description": "Over 10 seconds. When the peak since the last probe decision reaches the target, the probe is skipped.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 46
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bps",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 70
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_rx_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            },
+            {
+              "expr": "bird_rtt_keeper_rx_peak_bits_per_second{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}} peak",
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "expr": "bird_rtt_keeper_rx_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        },
-        {
-          "expr": "bird_rtt_keeper_rx_peak_bits_per_second{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}} peak",
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
         }
       ]
     },
     {
       "type": "row",
       "title": "Ping: loss and latency without load",
-      "id": 16,
-      "collapsed": false,
+      "id": 19,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
         "y": 54
       },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "RTT",
-      "id": 17,
-      "description": "Baseline is the lowest RTT of the last day; the check fails when the average grows past it by the configured limit.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 55
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "RTT",
+          "id": 20,
+          "description": "Baseline is the lowest RTT of the last day; the check fails when the average grows past it by the configured limit.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 79
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_ping_rtt_seconds{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",stat=\"avg\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            },
+            {
+              "expr": "bird_rtt_keeper_ping_rtt_seconds{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",stat=\"baseline\"}",
+              "legendFormat": "{{instance}} {{interface}} baseline",
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_ping_rtt_seconds{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",stat=\"avg\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Ping loss",
+          "id": 21,
+          "description": "",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        },
-        {
-          "expr": "bird_rtt_keeper_ping_rtt_seconds{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",stat=\"baseline\"}",
-          "legendFormat": "{{instance}} {{interface}} baseline",
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Ping loss",
-      "id": 18,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 55
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 79
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_ping_loss_ratio{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_ping_loss_ratio{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Ping loss over the long window",
+          "id": 35,
+          "description": "The loss check: ping packets over the last 10 minutes. Fails above 1 % (red line), passes again below 0.5 % (orange). One TCP stream at 50 ms RTT gets ~2.6 Mbit/s at 1 % loss and ~1.5 Mbit/s at 3 %.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 87
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true,
+                "thresholdsStyle": {
+                  "mode": "line"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.005
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.01
+                  }
+                ]
+              },
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_ping_long_loss_ratio{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
+          ]
         }
       ]
     },
     {
       "type": "row",
       "title": "Interface and WireGuard",
-      "id": 19,
-      "collapsed": false,
+      "id": 22,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 55
       },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "title": "Errors within the window",
-      "id": 20,
-      "description": "rx_errors + tx_errors + tx_carrier_errors + collisions grown within the error window.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 64
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Errors within the window",
+          "id": 23,
+          "description": "rx_errors + tx_errors + tx_carrier_errors + collisions grown within the error window.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 96
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_interface_error_growth{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_interface_error_growth{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Drops per second",
+          "id": 24,
+          "description": "",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Drops per second",
-      "id": 21,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 64
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "pps",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 96
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "pps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",counter=~\".*_dropped\"}[5m])",
+              "legendFormat": "{{instance}} {{interface}} {{counter}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",counter=~\".*_dropped\"}[5m])",
-          "legendFormat": "{{instance}} {{interface}} {{counter}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "WireGuard handshake age",
+          "id": 25,
+          "description": "WireGuard renews the handshake every 2 minutes while packets flow; older than 3 minutes fails the check. -1: no handshake.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "WireGuard handshake age",
-      "id": 22,
-      "description": "WireGuard renews the handshake every 2 minutes while packets flow; older than 3 minutes fails the check. -1: no handshake.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 72
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 104
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_wireguard_handshake_age_seconds{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_wireguard_handshake_age_seconds{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Traffic",
+          "id": 26,
+          "description": "Transmit is drawn below zero.",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Traffic",
-      "id": 23,
-      "description": "Transmit is drawn below zero.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 72
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bps",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 104
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",counter=\"rx_bytes\"}[5m]) * 8",
+              "legendFormat": "{{instance}} {{interface}} rx",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            },
+            {
+              "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",counter=\"tx_bytes\"}[5m]) * -8",
+              "legendFormat": "{{instance}} {{interface}} tx",
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",counter=\"rx_bytes\"}[5m]) * 8",
-          "legendFormat": "{{instance}} {{interface}} rx",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        },
-        {
-          "expr": "rate(bird_rtt_keeper_interface_counter{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",counter=\"tx_bytes\"}[5m]) * -8",
-          "legendFormat": "{{instance}} {{interface}} tx",
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
         }
       ]
     },
     {
       "type": "row",
       "title": "BGP and BFD",
-      "id": 24,
-      "collapsed": false,
+      "id": 27,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 80
+        "y": 56
       },
-      "panels": []
-    },
-    {
-      "type": "state-timeline",
-      "title": "BGP Established",
-      "id": 25,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 81
-      },
-      "fieldConfig": {
-        "defaults": {
-          "min": 0,
-          "max": 1,
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "fail",
-                  "color": "red"
-                },
-                "1": {
-                  "text": "ok",
-                  "color": "green"
+      "panels": [
+        {
+          "type": "state-timeline",
+          "title": "BGP Established",
+          "id": 28,
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 113
+          },
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "fail",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "ok",
+                      "color": "green"
+                    }
+                  }
                 }
+              ],
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showValue": "never",
+            "mergeValues": true,
+            "rowHeight": 0.8,
+            "legend": {
+              "showLegend": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_bgp_established{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
               }
             }
-          ],
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
+          ]
         },
-        "overrides": []
-      },
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "showLegend": false
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_bgp_established{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "state-timeline",
+          "title": "BFD Up",
+          "id": 29,
+          "description": "",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "state-timeline",
-      "title": "BFD Up",
-      "id": 26,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 81
-      },
-      "fieldConfig": {
-        "defaults": {
-          "min": 0,
-          "max": 1,
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "fail",
-                  "color": "red"
-                },
-                "1": {
-                  "text": "ok",
-                  "color": "green"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 113
+          },
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "max": 1,
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "fail",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "ok",
+                      "color": "green"
+                    }
+                  }
                 }
+              ],
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showValue": "never",
+            "mergeValues": true,
+            "rowHeight": 0.8,
+            "legend": {
+              "showLegend": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_bfd_up{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
               }
             }
-          ],
-          "color": {
-            "mode": "thresholds"
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Routes imported",
+          "id": 30,
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
           },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 121
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
               }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "showLegend": false
-        }
-      },
-      "targets": [
-        {
-          "expr": "bird_rtt_keeper_bfd_up{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Routes imported",
-      "id": 27,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 89
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_bgp_prefixes{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",direction=\"imported\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
         {
-          "expr": "bird_rtt_keeper_bgp_prefixes{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",direction=\"imported\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
+          "type": "timeseries",
+          "title": "Routes exported",
+          "id": 31,
+          "description": "",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
-          }
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "Routes exported",
-      "id": 28,
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 89
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": true
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 121
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": true
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "expr": "bird_rtt_keeper_bgp_prefixes{instance=~\"$instance\",transport=~\"$transport\",peer=~\"$peer\",interface=~\"$interface\",direction=\"exported\"}",
+              "legendFormat": "{{instance}} {{interface}}",
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              }
+            }
           ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "expr": "bird_rtt_keeper_bgp_prefixes{instance=~\"$instance\",peer=~\"$peer\",interface=~\"$interface\",direction=\"exported\"}",
-          "legendFormat": "{{instance}} {{interface}}",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          }
         }
       ]
     }

@@ -17,7 +17,8 @@ func TestDefaults(t *testing.T) {
 	if c.Port != DefaultPort || c.MetricsListen != DefaultMetricsListen || c.BirdSocket != DefaultBirdSocket {
 		t.Fatalf("defaults %+v", c)
 	}
-	if c.Penalty.Enabled || c.Penalty.File != DefaultPenaltyFile || c.Penalty.HoldSeconds != 600 {
+	if p := c.Penalty; p.Enabled || p.File != DefaultPenaltyFile || p.HoldSeconds != 600 ||
+		p.MaxHoldSeconds != 3600 || p.FlapDecaySeconds != 3600 || p.PeerShare != 0.5 {
 		t.Fatalf("penalty defaults %+v", c.Penalty)
 	}
 	tun := c.Tunnels[0]
@@ -26,6 +27,9 @@ func TestDefaults(t *testing.T) {
 	}
 	if tun.Probe.PacketSize != 1360-28 {
 		t.Fatalf("packet size %d, want the MTU without IP and UDP headers", tun.Probe.PacketSize)
+	}
+	if g := tun.Ping; g.LongWindowSeconds != 600 || g.MaxLongLossPercent != 1 || g.RecoverLongLossPercent != 0.5 {
+		t.Fatalf("long loss defaults %+v", g)
 	}
 	if tun.Ping.WindowSeconds != 30 || tun.Ping.MaxRttGrowthMs != 50 || tun.Errors.Max != 10 {
 		t.Fatalf("ping and errors defaults %+v %+v", tun.Ping, tun.Errors)
@@ -53,6 +57,9 @@ func TestRejects(t *testing.T) {
 		"short ping":   strings.Replace(minimal, `"mtu":1360`, `"ping":{"window_seconds":2}`, 1),
 		"twice":        strings.Replace(minimal, `]}`, `,`+minimal[12:len(minimal)-2]+`]}`, 1),
 		"port":         strings.Replace(minimal, `{"tunnels"`, `{"port":70000,"tunnels"`, 1),
+		"max hold":     strings.Replace(minimal, `{"tunnels"`, `{"penalty":{"hold_seconds":600,"max_hold_seconds":60},"tunnels"`, 1),
+		"long window":  strings.Replace(minimal, `"mtu":1360`, `"ping":{"long_window_seconds":10}`, 1),
+		"recover":      strings.Replace(minimal, `"mtu":1360`, `"ping":{"max_long_loss_percent":1,"recover_long_loss_percent":2}`, 1),
 		"penalty file": strings.Replace(minimal, `{"tunnels"`, `{"penalty":{"enabled":true,"file":"penalty.conf"},"tunnels"`, 1),
 	} {
 		if _, err := Parse([]byte(cfg)); err == nil {
@@ -65,5 +72,15 @@ func TestTheSameTunnelTwiceIsValidJSON(t *testing.T) {
 	_, err := Parse([]byte(strings.Replace(minimal, `]}`, `,`+minimal[12:len(minimal)-2]+`]}`, 1)))
 	if err == nil || !strings.Contains(err.Error(), "twice") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLongHoldRaisesTheMaximum(t *testing.T) {
+	c, err := Parse([]byte(strings.Replace(minimal, `{"tunnels"`, `{"penalty":{"hold_seconds":7200},"tunnels"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Penalty.MaxHoldSeconds != 7200 {
+		t.Fatalf("max hold %v", c.Penalty.MaxHoldSeconds)
 	}
 }

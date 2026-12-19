@@ -36,6 +36,17 @@ README does not: why it is built this way, what must not break, and what is left
 - **Only the sending side penalizes.** `local_pref` steers outbound traffic, so a host penalizes on
   `ping`, `errors`, `handshake`, `probe_out`, never on its inbound `probe`.
 - **Skip the probe when traffic proved the rate** (`proven`): busy tunnels are not loaded more.
+- **`loss`: ping packets summed over 10 minutes, two thresholds.** One TCP stream is capped by
+  `1/√loss`; 1–3 % ruins it while `ping` (5 % of 30 packets) and the probe pass. 30 packets cannot
+  tell 1 % from 3 %, 600 can. It waits for `ping` to pass once, not for itself: a tunnel lossy
+  from the start would never pass it.
+- **Penalize the neighbour, not the transport, when most of its tunnels fail** (`peer_share`).
+  Transports to a sick host fail in turn; penalizing them one by one changed the best paths every
+  few minutes, and with exits that NAT every change moves some connections to another exit, where
+  they are reset (a 1.3 GB image pull, Dec 2026). A replay of that log: 34 reloads in 2.5 h
+  before, 17 with the peer rule and the growing hold.
+- **A hold that doubles with flaps** (`max_hold_seconds`, `flap_decay_seconds`), like BGP route
+  flap dampening: a tunnel bad right after each lift settles near a 36-minute hold.
 
 ## Invariants
 
@@ -76,8 +87,9 @@ containers) with WireGuard and bird.
 
 ## Not done yet
 
-- A growing hold for tunnels that flap, kept across restarts.
-- "Bad on every tunnel of the host" means the host is the problem: alert, do not penalize.
+- Keep the flap counts across restarts (the hold grows, but a restart forgets it).
+- "Bad on every tunnel of the host" (this host, all neighbours) means the host is the problem:
+  alert, do not penalize. The peer rule is the other case: one neighbour, all its transports.
 - A second penalty level (out of ECMP but above backups).
 - Passive signals: comparing counters with the peer, RTT under load, TCP stats of the BGP session.
 - A shaper with a deep buffer (`tbf`, a provider's): a probe might delay BFD past its timeout;
